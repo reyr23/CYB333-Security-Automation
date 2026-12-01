@@ -1,49 +1,89 @@
 import json
+import subprocess
 
-# Open the saved SSH audit results
-with open('ssh_audit_results.json', 'r') as file:
-    audit_data = json.load(file)
+# Ask the user for the local SSH server address
+target = input("Enter local SSH server IP (127.0.0.1): ").strip()
 
-# Display basic information about the SSH server
-print("SSH Audit Results")
-print("Server", audit_data["banner"]["software"])
-print("Protocol", audit_data["banner"]["protocol"])
+# Validate the input for our local test environment
+if target != "127.0.0.1":
+    print("Invalid input. Enter 127.0.0.1 for local testing.")
+    exit(1)
 
-# Count the encryption and key exchange algorithms
-print("Encryption algorithms:", len(audit_data["enc"]))
-print("Key exchange algorithms:", len(audit_data["kex"]))
-print("First encryption entry:", audit_data["enc"][0])
+# Run the SSH audit
+try:
+    result = subprocess.run(
+        ["ssh-audit", "--skip-rate-test", "-j", "127.0.0.1"],
+        capture_output=True,
+        text=True,
+        timeout=60
+    )
+except subprocess.TimeoutExpired:
+    print("SSH audit failed. Connection timed out.")
+    exit(1)
+except FileNotFoundError:
+    print("SSH audit tool is not installed.")
+    exit(1)
 
-# Check encryption algorithms for security warnings
-for algorithm in audit_data["enc"]:
-    name = algorithm["algorithm"]
-    notes = algorithm.get("notes", {})
+# Validate the audit results
+try:
+    audit_data = json.loads(result.stdout)
 
-    if notes.get("warn") or notes.get("fail"):
-        print("Security finding:", name, notes)
+    if not isinstance(audit_data, dict) or not all(
+        key in audit_data for key in ["banner", "enc", "kex"]
+    ):
+        raise ValueError("Incomplete audit results")
 
-# check key exchange algorithms for security warnings
-for algorithm in audit_data["kex"]:
-    name = algorithm["algorithm"]
-    notes = algorithm.get("notes", {})
+except ValueError:
+    print("SSH audit failed. No valid results received.")
+    exit(1)
 
-    if notes.get("warn") or notes.get("fail"):
-        print("Key exchange finding:", name, notes)
+# Save fresh JSON results
+with open("ssh_audit_results.json", "w") as file:
+    json.dump(audit_data, file, indent=4)
 
-# Save security findings to a text report
-with open("ssh_security_report.txt", "w") as report:
-    report.write("SSH Security Audit Report\n")
-    report.write("=========================\n")
-    report.write(f"Server: {audit_data['banner']['software']}\n") 
-    report.write(f"Protocol: {audit_data['banner']['protocol']}\n\n")
+# Collect server information
+server = audit_data["banner"]["software"]
+protocol = audit_data["banner"]["protocol"]
 
-    report.write("Key Exchange Security Findings:\n")
-    for algorithm in audit_data["kex"]:
+# Create the security report
+report_lines = [
+    "SSH Security Audit Report",
+    "=========================",
+    f"Target: {target}",
+    f"Server: {server}",
+    f"Protocol: {protocol}",
+    f"Encryption algorithms: {len(audit_data['enc'])}",
+    f"Key exchange algorithms: {len(audit_data['kex'])}"
+]
+
+# Review encryption and key exchange algorithms
+for category, title in [
+    ("enc", "Encryption Security Findings"),
+    ("kex", "Key Exchange Security Findings")
+]:
+    report_lines.append(f"\n{title}:")
+    findings = 0
+
+    for algorithm in audit_data[category]:
         notes = algorithm.get("notes", {})
 
-        if notes.get("warn") or notes.get("fail"):
-            report.write(f"\nAlgorithm: {algorithm['algorithm']}\n")
+        for severity in ["warn", "fail"]:
+            for finding in notes.get(severity, []):
+                report_lines.append(
+                    f"{severity.upper()}: {algorithm['algorithm']}"
+                )
+                report_lines.append(f"Finding: {finding}")
+                findings += 1
 
-            for warning in notes.get("warn", []) + notes.get("fail", []):
-                report.write(f"Finding: {warning}\n")
-            
+    if findings == 0:
+        report_lines.append("No warnings or failures identified.")
+
+# Display and save the report
+report_text = "\n".join(report_lines)
+print(report_text)
+
+with open("ssh_security_report.txt", "w") as report:
+    report.write(report_text)
+
+print("\nAudit completed successfully.")
+print("JSON results and security report saved.")

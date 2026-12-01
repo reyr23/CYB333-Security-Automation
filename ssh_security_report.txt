@@ -1,15 +1,18 @@
 SSH Security Audit Report
 =========================
+Target: 127.0.0.1
 Server: OpenSSH_10.2
 Protocol: 2.0
+Encryption algorithms: 6
+Key exchange algorithms: 10
+
+Encryption Security Findings:
+No warnings or failures identified.
 
 Key Exchange Security Findings:
-
-Algorithm: ecdh-sha2-nistp256
+FAIL: ecdh-sha2-nistp256
 Finding: using elliptic curves that are suspected as being backdoored by the U.S. National Security Agency
-
-Algorithm: ecdh-sha2-nistp384
+FAIL: ecdh-sha2-nistp384
 Finding: using elliptic curves that are suspected as being backdoored by the U.S. National Security Agency
-
-Algorithm: ecdh-sha2-nistp521
+FAIL: ecdh-sha2-nistp521
 Finding: using elliptic curves that are suspected as being backdoored by the U.S. National Security Agency
